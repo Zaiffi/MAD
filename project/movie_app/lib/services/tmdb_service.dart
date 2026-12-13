@@ -21,7 +21,7 @@ class TmdbService {
     return '$_imageBaseUrl$posterPath';
   }
 
-  static Future<List>> fetchMovies({
+  static Future<List<dynamic>> fetchMovies({
     String category = 'All',
     String query = '',
   }) async {
@@ -48,23 +48,23 @@ class TmdbService {
       throw Exception('Failed to load movies from TMDB (${response.statusCode})');
     }
 
-    final Map<String, dynamic> decoded =
-    jsonDecode(response.body) as Map<String, dynamic>;
-    final List<dynamic> results = (decoded['results'] as List<dynamic>?) ?? [];
+    final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+    final results = (decoded['results'] as List<dynamic>?) ?? [];
 
-    return results.map>((item) {
+    return results.map((item) {
       final map = item as Map<String, dynamic>;
-      final title = (map['title'] ?? map['original_title'] ?? 'Unknown Movie')
-          .toString();
+      final title =
+      (map['title'] ?? map['original_title'] ?? 'Unknown Movie').toString();
       final releaseDate = (map['release_date'] ?? '').toString();
-      final year = releaseDate.length >= 4 ? releaseDate.substring(0, 4) : '2024';
+      final year =
+      releaseDate.length >= 4 ? releaseDate.substring(0, 4) : '2024';
       final rawRating = (map['vote_average'] as num?)?.toDouble() ?? 0.0;
       final rating = rawRating.toStringAsFixed(1);
       final overview = (map['overview'] ?? '').toString().trim();
       final posterUrl = buildPosterUrl(map['poster_path']?.toString()) ?? '';
 
       String genreLabel = category == 'All' ? 'Movie' : category;
-      final List<dynamic>? genreIdsList = map['genre_ids'] as List<dynamic>?;
+      final genreIdsList = map['genre_ids'] as List<dynamic>?;
       if (category == 'All' && genreIdsList != null && genreIdsList.isNotEmpty) {
         final firstId = genreIdsList.first;
         final matchedEntry = _genreIds.entries.where((e) => e.value == firstId);
@@ -73,7 +73,7 @@ class TmdbService {
         }
       }
 
-      return {
+      return <String, dynamic>{
         'id': (map['id'] ?? '').toString(),
         'title': title,
         'genre': genreLabel,

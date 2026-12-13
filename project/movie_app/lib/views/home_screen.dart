@@ -1,63 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import '../services/tmdb_service.dart';
 import 'search_screen.dart';
 import 'watchlist_screen.dart';
 import 'profile_screen.dart';
 import 'movie_details_screen.dart';
-
-class MovieCatalog {
-  static const movies = [
-    {
-      "title": "Inception",
-      "genre": "Sci-Fi",
-      "rating": "8.8",
-      "year": "2010",
-      "synopsis":
-      "A skilled thief who steals corporate secrets through dream-sharing technology is given an inverse task of planting an idea.",
-    },
-    {
-      "title": "The Dark Knight",
-      "genre": "Action",
-      "rating": "9.0",
-      "year": "2008",
-      "synopsis":
-      "Batman faces the Joker, a criminal mastermind who plunges Gotham into anarchy and tests every limit of heroism.",
-    },
-    {
-      "title": "Interstellar",
-      "genre": "Sci-Fi",
-      "rating": "8.7",
-      "year": "2014",
-      "synopsis":
-      "A team of explorers travels through a wormhole in space in an attempt to ensure humanity's survival.",
-    },
-    {
-      "title": "Avengers: Endgame",
-      "genre": "Action",
-      "rating": "8.4",
-      "year": "2019",
-      "synopsis":
-      "The surviving Avengers assemble once more to reverse Thanos's actions and restore balance to the universe.",
-    },
-    {
-      "title": "Joker",
-      "genre": "Drama",
-      "rating": "8.4",
-      "year": "2019",
-      "synopsis":
-      "In Gotham City, a struggling comedian's descent into madness sparks a wider social movement.",
-    },
-    {
-      "title": "Spider-Man: Across the Spider-Verse",
-      "genre": "Animation",
-      "rating": "8.7",
-      "year": "2023",
-      "synopsis":
-      "Miles Morales journeys across the multiverse and encounters a team of Spider-People charged with protecting its existence.",
-    },
-  ];
-}
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -129,6 +77,10 @@ class HomeTabContent extends StatefulWidget {
 class _HomeTabContentState extends State<HomeTabContent> {
   int selectedCategoryIndex = 0;
   String userName = "User";
+  List<dynamic> displayedMovies = [];
+  Map<String, dynamic>? featuredMovie;
+  bool isLoadingMovies = true;
+  String? moviesError;
 
   final categories = [
     "All",
@@ -145,28 +97,60 @@ class _HomeTabContentState extends State<HomeTabContent> {
   void initState() {
     super.initState();
     _loadUserName();
+    _loadMovies();
   }
 
   Future<void> _loadUserName() async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
-    final doc = await FirebaseFirestore.instance.collection('users').doc(user.uid).get();
+    final doc =
+    await FirebaseFirestore.instance.collection('users').doc(user.uid).get();
     final name = doc.data()?['name']?.toString();
     if (name != null && name.isNotEmpty && mounted) {
       setState(() => userName = name);
     }
   }
 
-  Future<void> _openDetails(Map<String, String> movie) async {
+  Future<void> _loadMovies() async {
+    setState(() {
+      isLoadingMovies = true;
+      moviesError = null;
+    });
+
+    try {
+      final movies = await TmdbService.fetchMovies(
+        category: categories[selectedCategoryIndex],
+      );
+      if (!mounted) return;
+      setState(() {
+        displayedMovies = movies;
+        featuredMovie = movies.isNotEmpty
+            ? Map<String, dynamic>.from(movies.first as Map)
+            : null;
+        isLoadingMovies = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        featuredMovie = null;
+        moviesError =
+        "Unable to load live movies. Check your TMDB API key or internet.";
+        isLoadingMovies = false;
+      });
+    }
+  }
+
+  Future<void> _openDetails(Map<String, dynamic> movie) async {
     await Navigator.push(
       context,
       MaterialPageRoute(
         builder: (context) => MovieDetailsScreen(
-          movieTitle: movie["title"] ?? "Unknown Movie",
-          movieGenre: movie["genre"] ?? "Drama",
-          movieRating: movie["rating"] ?? "8.0",
-          movieYear: movie["year"] ?? "2024",
-          synopsis: movie["synopsis"],
+          movieTitle: (movie["title"] ?? "Unknown Movie").toString(),
+          movieGenre: (movie["genre"] ?? "Drama").toString(),
+          movieRating: (movie["rating"] ?? "8.0").toString(),
+          movieYear: (movie["year"] ?? "2024").toString(),
+          synopsis: movie["synopsis"]?.toString(),
+          posterUrl: movie["posterUrl"]?.toString(),
         ),
       ),
     );
@@ -176,19 +160,20 @@ class _HomeTabContentState extends State<HomeTabContent> {
   @override
   Widget build(BuildContext context) {
     final selectedCategory = categories[selectedCategoryIndex];
-    final displayedMovies = selectedCategory == "All"
-        ? MovieCatalog.movies
-        : MovieCatalog.movies
-        .where((m) => (m["genre"] ?? "").toLowerCase() == selectedCategory.toLowerCase())
-        .toList();
+    final bannerTitle = (featuredMovie?["title"] ??
+        (isLoadingMovies ? "Loading Featured..." : "Featured Movie"))
+        .toString();
+    final bannerPosterUrl = (featuredMovie?["posterUrl"] ?? "").toString();
 
     return SafeArea(
       child: SingleChildScrollView(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // 1. Top Bar
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 15.0),
+              padding:
+              const EdgeInsets.symmetric(horizontal: 20.0, vertical: 15.0),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -221,7 +206,8 @@ class _HomeTabContentState extends State<HomeTabContent> {
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         color: const Color(0xFFE50914).withValues(alpha: 0.2),
-                        border: Border.all(color: const Color(0xFFE50914), width: 1.5),
+                        border: Border.all(
+                            color: const Color(0xFFE50914), width: 1.5),
                       ),
                       child: const Icon(Icons.person, color: Colors.white),
                     ),
@@ -232,31 +218,38 @@ class _HomeTabContentState extends State<HomeTabContent> {
 
             const SizedBox(height: 10),
 
+            // 2. Dynamic Featured Banner
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20.0),
               child: Container(
                 height: 200,
                 width: double.infinity,
+                clipBehavior: Clip.antiAlias,
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(20),
-                  gradient: LinearGradient(
-                    colors: [
-                      const Color(0xFFE50914).withValues(alpha: 0.85),
-                      const Color(0xFF1F1D2B),
-                    ],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
+                  color: const Color(0xFF1F1D2B),
                 ),
                 child: Stack(
+                  fit: StackFit.expand,
                   children: [
-                    Positioned(
-                      right: -10,
-                      bottom: -10,
-                      child: Icon(
-                        Icons.movie,
-                        size: 180,
-                        color: Colors.white.withValues(alpha: 0.08),
+                    if (bannerPosterUrl.isNotEmpty)
+                      Image.network(
+                        bannerPosterUrl,
+                        fit: BoxFit.cover,
+                        alignment: Alignment.topCenter,
+                        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                      ),
+                    Container(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [
+                            const Color(0xFF171725).withValues(alpha: 0.92),
+                            const Color(0xFF171725).withValues(alpha: 0.55),
+                            Colors.transparent,
+                          ],
+                          begin: Alignment.centerLeft,
+                          end: Alignment.centerRight,
+                        ),
                       ),
                     ),
                     Padding(
@@ -266,7 +259,8 @@ class _HomeTabContentState extends State<HomeTabContent> {
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 4),
                             decoration: BoxDecoration(
                               color: Colors.amber,
                               borderRadius: BorderRadius.circular(8),
@@ -281,12 +275,17 @@ class _HomeTabContentState extends State<HomeTabContent> {
                             ),
                           ),
                           const SizedBox(height: 10),
-                          const Text(
-                            "Cyberpunk 2077\nEdgerunners",
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 22,
-                              fontWeight: FontWeight.bold,
+                          SizedBox(
+                            width: 220,
+                            child: Text(
+                              bannerTitle,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 22,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ),
                           const SizedBox(height: 15),
@@ -297,18 +296,15 @@ class _HomeTabContentState extends State<HomeTabContent> {
                                 borderRadius: BorderRadius.circular(12),
                               ),
                             ),
-                            onPressed: () => _openDetails({
-                              "title": "Cyberpunk 2077: Edgerunners",
-                              "genre": "Sci-Fi / Animation",
-                              "rating": "9.1",
-                              "year": "2022",
-                              "synopsis":
-                              "A street kid in Night City tries to survive in a technology and body-modification obsessed future.",
-                            }),
+                            onPressed: featuredMovie == null
+                                ? null
+                                : () => _openDetails(featuredMovie!),
                             icon: const Icon(Icons.play_arrow, color: Colors.white),
                             label: const Text(
                               "Watch Now",
-                              style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                              style: TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold),
                             ),
                           ),
                         ],
@@ -321,6 +317,7 @@ class _HomeTabContentState extends State<HomeTabContent> {
 
             const SizedBox(height: 25),
 
+            // 3. Category Selector
             SizedBox(
               height: 40,
               child: ListView.builder(
@@ -334,20 +331,28 @@ class _HomeTabContentState extends State<HomeTabContent> {
                       setState(() {
                         selectedCategoryIndex = index;
                       });
+                      _loadMovies();
                     },
                     child: Container(
                       margin: const EdgeInsets.symmetric(horizontal: 5),
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 20, vertical: 8),
                       decoration: BoxDecoration(
-                        color: isSelected ? const Color(0xFFE50914) : const Color(0xFF1F1D2B),
+                        color: isSelected
+                            ? const Color(0xFFE50914)
+                            : const Color(0xFF1F1D2B),
                         borderRadius: BorderRadius.circular(20),
                       ),
                       child: Center(
                         child: Text(
                           categories[index],
                           style: TextStyle(
-                            color: isSelected ? Colors.white : Colors.white.withValues(alpha: 0.6),
-                            fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                            color: isSelected
+                                ? Colors.white
+                                : Colors.white.withValues(alpha: 0.6),
+                            fontWeight: isSelected
+                                ? FontWeight.bold
+                                : FontWeight.normal,
                           ),
                         ),
                       ),
@@ -359,13 +364,16 @@ class _HomeTabContentState extends State<HomeTabContent> {
 
             const SizedBox(height: 25),
 
+            // 4. Section Header
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20.0),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    selectedCategory == "All" ? "Popular Movies" : "$selectedCategory Movies",
+                    selectedCategory == "All"
+                        ? "Popular Movies"
+                        : "$selectedCategory Movies",
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 18,
@@ -385,89 +393,154 @@ class _HomeTabContentState extends State<HomeTabContent> {
 
             const SizedBox(height: 10),
 
-            displayedMovies.isEmpty
-                ? Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF1F1D2B),
-                  borderRadius: BorderRadius.circular(16),
+            // 5. Movies List / Loading / Error
+            if (isLoadingMovies)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 40),
+                child: Center(
+                  child: CircularProgressIndicator(color: Color(0xFFE50914)),
                 ),
-                child: Text(
-                  "No $selectedCategory titles in catalog right now. Try 'All' or Search.",
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.white.withValues(alpha: 0.6)),
-                ),
-              ),
-            )
-                : SizedBox(
-              height: 230,
-              child: ListView.builder(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 15),
-                itemCount: displayedMovies.length,
-                itemBuilder: (context, index) {
-                  final movie = displayedMovies[index];
-                  return GestureDetector(
-                    onTap: () => _openDetails(movie),
-                    child: Container(
-                      width: 140,
-                      margin: const EdgeInsets.symmetric(horizontal: 5),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF1F1D2B),
-                        borderRadius: BorderRadius.circular(16),
+              )
+            else if (moviesError != null)
+              Padding(
+                padding:
+                const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF1F1D2B),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Column(
+                    children: [
+                      Text(
+                        moviesError!,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.7)),
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Container(
-                            height: 150,
-                            decoration: BoxDecoration(
-                              color: Colors.grey.shade800,
-                              borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
-                            ),
-                            child: const Center(
-                              child: Icon(Icons.movie, size: 50, color: Colors.white24),
-                            ),
+                      const SizedBox(height: 12),
+                      ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFFE50914),
+                        ),
+                        onPressed: _loadMovies,
+                        child: const Text(
+                          "Retry",
+                          style: TextStyle(color: Colors.white),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            else if (displayedMovies.isEmpty)
+                Padding(
+                  padding:
+                  const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF1F1D2B),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Text(
+                      "No $selectedCategory movies found right now.",
+                      textAlign: TextAlign.center,
+                      style:
+                      TextStyle(color: Colors.white.withValues(alpha: 0.6)),
+                    ),
+                  ),
+                )
+              else
+                SizedBox(
+                  height: 255,
+                  child: ListView.builder(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 15),
+                    itemCount: displayedMovies.length,
+                    itemBuilder: (context, index) {
+                      final movie = displayedMovies[index] as Map<String, dynamic>;
+                      final posterUrl = (movie["posterUrl"] ?? "").toString();
+
+                      return GestureDetector(
+                        onTap: () => _openDetails(movie),
+                        child: Container(
+                          width: 145,
+                          margin: const EdgeInsets.symmetric(horizontal: 6),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF1F1D2B),
+                            borderRadius: BorderRadius.circular(16),
                           ),
-                          Padding(
-                            padding: const EdgeInsets.all(10.0),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  movie["title"] ?? "Movie",
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 14,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: Container(
+                                  width: double.infinity,
+                                  decoration: BoxDecoration(
+                                    color: Colors.grey.shade800,
+                                    borderRadius: const BorderRadius.vertical(
+                                        top: Radius.circular(16)),
+                                  ),
+                                  clipBehavior: Clip.antiAlias,
+                                  child: posterUrl.isNotEmpty
+                                      ? Image.network(
+                                    posterUrl,
+                                    fit: BoxFit.cover,
+                                    alignment: Alignment.topCenter,
+                                    errorBuilder: (_, __, ___) =>
+                                    const Center(
+                                      child: Icon(Icons.movie,
+                                          size: 50, color: Colors.white24),
+                                    ),
+                                  )
+                                      : const Center(
+                                    child: Icon(Icons.movie,
+                                        size: 50, color: Colors.white24),
                                   ),
                                 ),
-                                const SizedBox(height: 4),
-                                Row(
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.all(10.0),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    const Icon(Icons.star, color: Colors.amber, size: 14),
-                                    const SizedBox(width: 4),
                                     Text(
-                                      movie["rating"] ?? "8.0",
-                                      style: const TextStyle(color: Colors.grey, fontSize: 12),
+                                      (movie["title"] ?? "Movie").toString(),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 14,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Row(
+                                      children: [
+                                        const Icon(Icons.star,
+                                            color: Colors.amber, size: 14),
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          (movie["rating"] ?? "8.0").toString(),
+                                          style: const TextStyle(
+                                              color: Colors.grey, fontSize: 12),
+                                        ),
+                                      ],
                                     ),
                                   ],
                                 ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
             const SizedBox(height: 30),
           ],
         ),
@@ -478,7 +551,10 @@ class _HomeTabContentState extends State<HomeTabContent> {
 
 class WatchlistStorage {
   static String _docId(String title) {
-    return title.toLowerCase().trim().replaceAll(RegExp(r'[^a-z0-9]+'), '_');
+    return title
+        .toLowerCase()
+        .trim()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '_');
   }
 
   static Future<List<dynamic>> loadMovies() async {
@@ -492,17 +568,17 @@ class WatchlistStorage {
         .get();
 
     return snapshot.docs.map((doc) {
-      final data = doc.data();
+      final data = Map<String, dynamic>.from(doc.data());
       data['docId'] = doc.id;
       return data;
     }).toList();
   }
 
-  static Future<void> addOrUpdateMovie(Map<String, String> movie) async {
+  static Future<void> addOrUpdateMovie(Map<String, dynamic> movie) async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
 
-    final title = movie["title"] ?? "movie";
+    final title = (movie["title"] ?? "movie").toString();
     final id = _docId(title);
 
     await FirebaseFirestore.instance
@@ -511,11 +587,12 @@ class WatchlistStorage {
         .collection('watchlist')
         .doc(id)
         .set({
-      "title": movie["title"] ?? "",
-      "genre": movie["genre"] ?? "Drama",
-      "rating": movie["rating"] ?? "8.0",
-      "year": movie["year"] ?? "2024",
-      "note": movie["note"] ?? "",
+      "title": (movie["title"] ?? "").toString(),
+      "genre": (movie["genre"] ?? "Drama").toString(),
+      "rating": (movie["rating"] ?? "8.0").toString(),
+      "year": (movie["year"] ?? "2024").toString(),
+      "posterUrl": (movie["posterUrl"] ?? "").toString(),
+      "note": (movie["note"] ?? "").toString(),
     }, SetOptions(merge: true));
   }
 

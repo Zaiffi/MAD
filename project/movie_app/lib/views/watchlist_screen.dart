@@ -158,9 +158,10 @@ class _WatchlistScreenState extends State<WatchlistScreen> {
                   child: ListView.builder(
                     itemCount: watchlistMovies.length,
                     itemBuilder: (context, index) {
-                      final movie = watchlistMovies[index];
+                      final movie = watchlistMovies[index] as Map<String, dynamic>;
                       final title = (movie["title"] ?? "Movie").toString();
                       final note = (movie["note"] ?? "").toString().trim();
+                      final posterUrl = (movie["posterUrl"] ?? "").toString().trim();
 
                       return GestureDetector(
                         onTap: () async {
@@ -172,6 +173,7 @@ class _WatchlistScreenState extends State<WatchlistScreen> {
                                 movieGenre: (movie["genre"] ?? "Drama").toString(),
                                 movieRating: (movie["rating"] ?? "8.0").toString(),
                                 movieYear: (movie["year"] ?? "2024").toString(),
+                                posterUrl: posterUrl,
                               ),
                             ),
                           );
@@ -189,13 +191,31 @@ class _WatchlistScreenState extends State<WatchlistScreen> {
                             children: [
                               Container(
                                 width: 70,
-                                height: 90,
+                                height: 95,
+                                clipBehavior: Clip.antiAlias,
                                 decoration: BoxDecoration(
                                   color: Colors.grey.shade800,
                                   borderRadius: BorderRadius.circular(12),
                                 ),
-                                child: const Center(
-                                  child: Icon(Icons.movie_rounded, color: Colors.white24, size: 30),
+                                child: posterUrl.isNotEmpty
+                                    ? Image.network(
+                                  posterUrl,
+                                  fit: BoxFit.cover,
+                                  alignment: Alignment.topCenter,
+                                  errorBuilder: (_, __, ___) => const Center(
+                                    child: Icon(
+                                      Icons.movie_rounded,
+                                      color: Colors.white24,
+                                      size: 30,
+                                    ),
+                                  ),
+                                )
+                                    : const Center(
+                                  child: Icon(
+                                    Icons.movie_rounded,
+                                    color: Colors.white24,
+                                    size: 30,
+                                  ),
                                 ),
                               ),
                               const SizedBox(width: 15),
