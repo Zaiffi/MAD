@@ -254,11 +254,16 @@ class _LoginScreenState extends State<LoginScreen> {
                       style: TextStyle(color: Colors.white.withValues(alpha: 0.6)),
                     ),
                     GestureDetector(
-                      onTap: () {
-                        Navigator.push(
+                      onTap: () async {
+                        final registeredEmail = await Navigator.push<String>(
                           context,
                           MaterialPageRoute(builder: (context) => const SignupScreen()),
                         );
+                        if (registeredEmail != null &&
+                            registeredEmail.isNotEmpty &&
+                            mounted) {
+                          emailController.text = registeredEmail;
+                        }
                       },
                       child: const Text(
                         "Sign Up",
