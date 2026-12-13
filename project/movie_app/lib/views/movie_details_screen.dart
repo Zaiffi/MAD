@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
+import 'home_screen.dart';
 import 'video_player_screen.dart';
 
-class MovieDetailsScreen extends StatelessWidget {
+class MovieDetailsScreen extends StatefulWidget {
   final String movieTitle;
   final String movieGenre;
   final String movieRating;
   final String movieYear;
+  final String? synopsis;
 
   const MovieDetailsScreen({
     super.key,
@@ -13,7 +15,63 @@ class MovieDetailsScreen extends StatelessWidget {
     required this.movieGenre,
     required this.movieRating,
     required this.movieYear,
+    this.synopsis,
   });
+
+  @override
+  State<MovieDetailsScreen> createState() => _MovieDetailsScreenState();
+}
+
+class _MovieDetailsScreenState extends State<MovieDetailsScreen> {
+  bool isSavedInWatchlist = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _checkWatchlistStatus();
+  }
+
+  Future<void> _checkWatchlistStatus() async {
+    final movies = await WatchlistStorage.loadMovies();
+    final exists = movies.any(
+          (m) => (m["title"] ?? "").toString().toLowerCase() == widget.movieTitle.toLowerCase(),
+    );
+    if (mounted) {
+      setState(() => isSavedInWatchlist = exists);
+    }
+  }
+
+  Future<void> _toggleWatchlist() async {
+    if (isSavedInWatchlist) {
+      await WatchlistStorage.removeMovie(widget.movieTitle);
+      if (!mounted) return;
+      setState(() => isSavedInWatchlist = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text("Removed from Watchlist"),
+          backgroundColor: Color(0xFFE50914),
+          duration: Duration(seconds: 1),
+        ),
+      );
+    } else {
+      await WatchlistStorage.addOrUpdateMovie({
+        "title": widget.movieTitle,
+        "genre": widget.movieGenre,
+        "rating": widget.movieRating,
+        "year": widget.movieYear,
+        "note": "",
+      });
+      if (!mounted) return;
+      setState(() => isSavedInWatchlist = true);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text("Added to Watchlist!"),
+          backgroundColor: Color(0xFFE50914),
+          duration: Duration(seconds: 1),
+        ),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -23,7 +81,6 @@ class MovieDetailsScreen extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Top Poster & Back Button Stack
             Stack(
               children: [
                 Container(
@@ -34,21 +91,19 @@ class MovieDetailsScreen extends StatelessWidget {
                     child: Icon(Icons.movie_rounded, size: 80, color: Colors.white24),
                   ),
                 ),
-                // Gradient Overlay for smooth effect
                 Container(
                   height: 350,
-                  decoration: BoxDecoration(
+                  decoration: const BoxDecoration(
                     gradient: LinearGradient(
                       colors: [
                         Colors.transparent,
-                        const Color(0xFF171725),
+                        Color(0xFF171725),
                       ],
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
                     ),
                   ),
                 ),
-                // Back Button
                 SafeArea(
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
@@ -64,7 +119,6 @@ class MovieDetailsScreen extends StatelessWidget {
               ],
             ),
 
-            // Movie Details Content
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20.0),
               child: Column(
@@ -75,7 +129,7 @@ class MovieDetailsScreen extends StatelessWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          movieTitle,
+                          widget.movieTitle,
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 24,
@@ -94,7 +148,7 @@ class MovieDetailsScreen extends StatelessWidget {
                             const Icon(Icons.star, color: Colors.amber, size: 16),
                             const SizedBox(width: 4),
                             Text(
-                              movieRating,
+                              widget.movieRating,
                               style: const TextStyle(
                                 color: Colors.white,
                                 fontWeight: FontWeight.bold,
@@ -107,7 +161,7 @@ class MovieDetailsScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 10),
                   Text(
-                    "$movieGenre • $movieYear • 2h 15m",
+                    "${widget.movieGenre} • ${widget.movieYear} • 2h 15m",
                     style: TextStyle(
                       color: Colors.white.withValues(alpha: 0.6),
                       fontSize: 14,
@@ -115,7 +169,6 @@ class MovieDetailsScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 25),
 
-                  // Action Buttons (Watch Movie & Add to Watchlist)
                   Row(
                     children: [
                       Expanded(
@@ -128,11 +181,10 @@ class MovieDetailsScreen extends StatelessWidget {
                             ),
                           ),
                           onPressed: () {
-                            // Watch Movie button click par VideoPlayerScreen open hoga
                             Navigator.push(
                               context,
                               MaterialPageRoute(
-                                builder: (context) => VideoPlayerScreen(movieTitle: movieTitle),
+                                builder: (context) => VideoPlayerScreen(movieTitle: widget.movieTitle),
                               ),
                             );
                           },
@@ -150,23 +202,17 @@ class MovieDetailsScreen extends StatelessWidget {
                           borderRadius: BorderRadius.circular(14),
                         ),
                         child: IconButton(
-                          icon: const Icon(Icons.bookmark_border_rounded, color: Colors.white),
-                          onPressed: () {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text("Added to Watchlist!"),
-                                backgroundColor: Color(0xFFE50914),
-                                duration: Duration(seconds: 1),
-                              ),
-                            );
-                          },
+                          icon: Icon(
+                            isSavedInWatchlist ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+                            color: isSavedInWatchlist ? const Color(0xFFE50914) : Colors.white,
+                          ),
+                          onPressed: _toggleWatchlist,
                         ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 25),
 
-                  // Overview / Storyline
                   const Text(
                     "Storyline",
                     style: TextStyle(
@@ -177,7 +223,8 @@ class MovieDetailsScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 10),
                   Text(
-                    "This is a modern dark-themed movie streaming application built with Flutter. Enjoy watching your favorite action, sci-fi, and drama movies in high quality.",
+                    widget.synopsis ??
+                        "This is a dark-themed movie discovery and watchlist application built with Flutter. Browse genres, search titles, and manage your saved watchlist.",
                     style: TextStyle(
                       color: Colors.white.withValues(alpha: 0.6),
                       fontSize: 14,

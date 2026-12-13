@@ -11,7 +11,15 @@ class VideoPlayerScreen extends StatefulWidget {
 
 class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
   bool isPlaying = true;
-  double currentProgress = 35.0; // Dummy progress percentage
+  double currentProgress = 35.0;
+
+  String _formatTime(double percent) {
+    final totalSeconds = ((percent / 100.0) * 8100).round(); // 2h 15m = 8100s
+    final hours = totalSeconds ~/ 3600;
+    final mins = (totalSeconds % 3600) ~/ 60;
+    final secs = totalSeconds % 60;
+    return "${hours.toString().padLeft(2, '0')}:${mins.toString().padLeft(2, '0')}:${secs.toString().padLeft(2, '0')}";
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -19,7 +27,6 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
       backgroundColor: Colors.black,
       body: Stack(
         children: [
-          // Simulated Video Background (Jab actual video player lagayenge toh yahan video render hogi)
           Center(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -27,19 +34,17 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
                 const Icon(Icons.movie_creation_outlined, size: 80, color: Colors.white24),
                 const SizedBox(height: 15),
                 Text(
-                  "Streaming: ${widget.movieTitle}",
+                  "Previewing: ${widget.movieTitle}",
                   style: const TextStyle(color: Colors.white54, fontSize: 16),
                 ),
               ],
             ),
           ),
 
-          // Video Controls Overlay
           SafeArea(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                // Top Bar (Back Button & Movie Title)
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 15),
                   child: Row(
@@ -63,25 +68,35 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
                       ),
                       IconButton(
                         icon: const Icon(Icons.settings_outlined, color: Colors.white),
-                        onPressed: () {},
+                        onPressed: () {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text("Playback Quality: Auto (1080p)"),
+                              duration: Duration(seconds: 1),
+                            ),
+                          );
+                        },
                       ),
                     ],
                   ),
                 ),
 
-                // Center Play/Pause Control Button
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     IconButton(
                       iconSize: 50,
                       icon: const Icon(Icons.replay_10_rounded, color: Colors.white),
-                      onPressed: () {},
+                      onPressed: () {
+                        setState(() {
+                          currentProgress = (currentProgress - 5).clamp(0, 100);
+                        });
+                      },
                     ),
                     const SizedBox(width: 40),
                     Container(
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFE50914),
+                      decoration: const BoxDecoration(
+                        color: Color(0xFFE50914),
                         shape: BoxShape.circle,
                       ),
                       child: IconButton(
@@ -101,21 +116,27 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
                     IconButton(
                       iconSize: 50,
                       icon: const Icon(Icons.forward_10_rounded, color: Colors.white),
-                      onPressed: () {},
+                      onPressed: () {
+                        setState(() {
+                          currentProgress = (currentProgress + 5).clamp(0, 100);
+                        });
+                      },
                     ),
                   ],
                 ),
 
-                // Bottom Controls (Seek Bar & Timers)
                 Padding(
                   padding: const EdgeInsets.all(20.0),
                   child: Column(
                     children: [
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: const [
-                          Text("01:15:20", style: TextStyle(color: Colors.white70, fontSize: 12)),
-                          Text("02:15:00", style: TextStyle(color: Colors.white70, fontSize: 12)),
+                        children: [
+                          Text(
+                            _formatTime(currentProgress),
+                            style: const TextStyle(color: Colors.white70, fontSize: 12),
+                          ),
+                          const Text("02:15:00", style: TextStyle(color: Colors.white70, fontSize: 12)),
                         ],
                       ),
                       Slider(
