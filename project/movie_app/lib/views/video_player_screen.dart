@@ -3,12 +3,14 @@ import 'package:video_player/video_player.dart';
 
 class VideoPlayerScreen extends StatefulWidget {
   final String movieTitle;
-  final String? videoUrl;
+  final String? assetPath;
+  final int? movieIndex;
 
   const VideoPlayerScreen({
     super.key,
     required this.movieTitle,
-    this.videoUrl,
+    this.assetPath,
+    this.movieIndex,
   });
 
   @override
@@ -16,16 +18,21 @@ class VideoPlayerScreen extends StatefulWidget {
 }
 
 class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
-  static const List<String> _fallbackVideoUrls = [
-    'https://flutter.github.io/assets-for-api-docs/assets/videos/bee.mp4',
-    'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',
-    'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
+  static const List<String> _localVideoAssets = [
+    'assets/videos/1.mp4',
+    'assets/videos/2.mp4',
+    'assets/videos/3.mp4',
+    'assets/videos/4.mp4',
   ];
 
   VideoPlayerController? _controller;
   bool _isInitialized = false;
   bool _isLoading = true;
+  bool _isSeeking = false;
+  double? _dragValueMs;
+  String? _activeAsset;
   String? _errorMessage;
+  String? _seekNotice;
 
   String _formatDuration(Duration d) {
     final totalSeconds = d.inSeconds < 0 ? 0 : d.inSeconds;
@@ -38,31 +45,57 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
     return "${mins.toString().padLeft(2, '0')}:${secs.toString().padLeft(2, '0')}";
   }
 
+  List<String> _buildCandidateAssets() {
+    final candidates = <String>[];
+
+    if (widget.assetPath != null && widget.assetPath!.trim().isNotEmpty) {
+      candidates.add(widget.assetPath!.trim());
+    }
+
+    if (widget.movieIndex != null && _localVideoAssets.isNotEmpty) {
+      final idx = widget.movieIndex!.abs() % _localVideoAssets.length;
+      candidates.add(_localVideoAssets[idx]);
+    } else if (widget.movieTitle.trim().isNotEmpty &&
+        _localVideoAssets.isNotEmpty) {
+      final hashIdx =
+          widget.movieTitle.trim().toLowerCase().hashCode.abs() %
+              _localVideoAssets.length;
+      candidates.add(_localVideoAssets[hashIdx]);
+    }
+
+    for (final path in _localVideoAssets) {
+      if (!candidates.contains(path)) {
+        candidates.add(path);
+      }
+    }
+
+    return candidates;
+  }
+
   @override
   void initState() {
     super.initState();
-    _initPlayerWithFallback();
+    _initAssetPlayer();
   }
 
-  Future<void> _initPlayerWithFallback() async {
+  Future<void> _initAssetPlayer() async {
     setState(() {
       _isLoading = true;
       _isInitialized = false;
+      _isSeeking = false;
+      _dragValueMs = null;
       _errorMessage = null;
+      _seekNotice = null;
     });
 
-    final candidates = <String>[
-      if (widget.videoUrl != null && widget.videoUrl!.trim().isNotEmpty)
-        widget.videoUrl!.trim(),
-      ..._fallbackVideoUrls,
-    ];
+    final candidates = _buildCandidateAssets();
 
-    for (final url in candidates) {
+    for (final path in candidates) {
       final oldController = _controller;
       _controller = null;
       await oldController?.dispose();
 
-      final controller = VideoPlayerController.networkUrl(Uri.parse(url));
+      final controller = VideoPlayerController.asset(path);
       try {
         await controller.initialize();
         if (!mounted) {
@@ -70,7 +103,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
           return;
         }
         controller.addListener(() {
-          if (mounted) {
+          if (mounted && !_isSeeking) {
             setState(() {});
           }
         });
@@ -78,6 +111,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
         if (!mounted) return;
         _controller = controller;
         setState(() {
+          _activeAsset = path;
           _isInitialized = true;
           _isLoading = false;
           _errorMessage = null;
@@ -93,19 +127,62 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
       _isLoading = false;
       _isInitialized = false;
       _errorMessage =
-      "Browser could not play the video stream. Check internet connection or try on an Android emulator/device.";
+      "Could not load local asset video (1.mp4 - 4.mp4). Check that files exist in assets/videos/, pubspec.yaml is saved, flutter pub get ran, and the app was fully restarted.";
     });
+  }
+
+  Future<void> _performSeek(Duration target) async {
+    final controller = _controller;
+    if (!_isInitialized || controller == null) return;
+
+    final duration = controller.value.duration;
+    var safeTarget = target;
+    if (safeTarget < Duration.zero) {
+      safeTarget = Duration.zero;
+    }
+    if (duration > Duration.zero && safeTarget >= duration) {
+      safeTarget = duration - const Duration(seconds: 1);
+      if (safeTarget < Duration.zero) safeTarget = Duration.zero;
+    }
+
+    final wasPlaying = controller.value.isPlaying;
+
+    setState(() {
+      _isSeeking = true;
+      _dragValueMs = safeTarget.inMilliseconds.toDouble();
+      _seekNotice = null;
+    });
+
+    try {
+      if (wasPlaying) {
+        await controller.pause();
+      }
+      await controller.seekTo(safeTarget);
+      if (wasPlaying && mounted) {
+        await controller.play();
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _seekNotice =
+          "Seek issue in this video/browser: ${e.toString()}";
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSeeking = false;
+          _dragValueMs = null;
+        });
+      }
+    }
   }
 
   Future<void> _seekBy(int seconds) async {
     final controller = _controller;
     if (!_isInitialized || controller == null) return;
     final current = controller.value.position;
-    final duration = controller.value.duration;
-    var target = current + Duration(seconds: seconds);
-    if (target < Duration.zero) target = Duration.zero;
-    if (target > duration) target = duration;
-    await controller.seekTo(target);
+    await _performSeek(current + Duration(seconds: seconds));
   }
 
   @override
@@ -124,6 +201,12 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
     final positionMs = value != null
         ? value.position.inMilliseconds.clamp(0, durationMs)
         : 0;
+    final double currentSliderMs = _isSeeking && _dragValueMs != null
+        ? _dragValueMs!.clamp(0, durationMs.toDouble())
+        : positionMs.toDouble();
+    final Duration displayPosition = _isSeeking && _dragValueMs != null
+        ? Duration(milliseconds: _dragValueMs!.round())
+        : (value?.position ?? Duration.zero);
     final isPlaying = value?.isPlaying ?? false;
 
     return Scaffold(
@@ -164,7 +247,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFFE50914),
                     ),
-                    onPressed: _initPlayerWithFallback,
+                    onPressed: _initAssetPlayer,
                     child: const Text(
                       "Retry Video",
                       style: TextStyle(color: Colors.white),
@@ -199,15 +282,30 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
                       ),
                       const SizedBox(width: 10),
                       Expanded(
-                        child: Text(
-                          widget.movieTitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                          ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              widget.movieTitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 18,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            if (_activeAsset != null)
+                              Text(
+                                "Source: $_activeAsset",
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white54,
+                                  fontSize: 11,
+                                ),
+                              ),
+                          ],
                         ),
                       ),
                       IconButton(
@@ -216,7 +314,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
                         onPressed: () {
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
-                              content: Text("Playback Quality: Auto (1080p)"),
+                              content: Text("Playback Source: Local Assets"),
                               duration: Duration(seconds: 1),
                             ),
                           );
@@ -227,47 +325,72 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
                 ),
 
                 // Center Playback Controls
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+                Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    IconButton(
-                      iconSize: 48,
-                      icon: const Icon(Icons.replay_10_rounded,
-                          color: Colors.white),
-                      onPressed: _isInitialized ? () => _seekBy(-10) : null,
-                    ),
-                    const SizedBox(width: 36),
-                    Container(
-                      decoration: const BoxDecoration(
-                        color: Color(0xFFE50914),
-                        shape: BoxShape.circle,
-                      ),
-                      child: IconButton(
-                        iconSize: 48,
-                        icon: Icon(
-                          isPlaying
-                              ? Icons.pause_rounded
-                              : Icons.play_arrow_rounded,
-                          color: Colors.white,
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        IconButton(
+                          iconSize: 48,
+                          icon: const Icon(Icons.replay_10_rounded,
+                              color: Colors.white),
+                          onPressed:
+                          (_isInitialized && !_isSeeking)
+                              ? () => _seekBy(-10)
+                              : null,
                         ),
-                        onPressed: (_isInitialized && controller != null)
-                            ? () async {
-                          if (controller.value.isPlaying) {
-                            await controller.pause();
-                          } else {
-                            await controller.play();
-                          }
-                        }
-                            : null,
+                        const SizedBox(width: 36),
+                        Container(
+                          decoration: const BoxDecoration(
+                            color: Color(0xFFE50914),
+                            shape: BoxShape.circle,
+                          ),
+                          child: IconButton(
+                            iconSize: 48,
+                            icon: Icon(
+                              isPlaying
+                                  ? Icons.pause_rounded
+                                  : Icons.play_arrow_rounded,
+                              color: Colors.white,
+                            ),
+                            onPressed: (_isInitialized && controller != null)
+                                ? () async {
+                              if (controller.value.isPlaying) {
+                                await controller.pause();
+                              } else {
+                                await controller.play();
+                              }
+                            }
+                                : null,
+                          ),
+                        ),
+                        const SizedBox(width: 36),
+                        IconButton(
+                          iconSize: 48,
+                          icon: const Icon(Icons.forward_10_rounded,
+                              color: Colors.white),
+                          onPressed:
+                          (_isInitialized && !_isSeeking)
+                              ? () => _seekBy(10)
+                              : null,
+                        ),
+                      ],
+                    ),
+                    if (_seekNotice != null) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 6),
+                        color: Colors.black.withValues(alpha: 0.7),
+                        child: Text(
+                          _seekNotice!,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                              color: Colors.amber, fontSize: 12),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 36),
-                    IconButton(
-                      iconSize: 48,
-                      icon: const Icon(Icons.forward_10_rounded,
-                          color: Colors.white),
-                      onPressed: _isInitialized ? () => _seekBy(10) : null,
-                    ),
+                    ],
                   ],
                 ),
 
@@ -281,7 +404,7 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Text(
-                            _formatDuration(value?.position ?? Duration.zero),
+                            _formatDuration(displayPosition),
                             style: const TextStyle(
                                 color: Colors.white70, fontSize: 12),
                           ),
@@ -293,16 +416,30 @@ class _VideoPlayerScreenState extends State<VideoPlayerScreen> {
                         ],
                       ),
                       Slider(
-                        value: positionMs.toDouble(),
+                        value: currentSliderMs,
                         min: 0,
                         max: durationMs.toDouble(),
                         activeColor: const Color(0xFFE50914),
                         inactiveColor: Colors.white24,
+                        onChangeStart: (_isInitialized && controller != null)
+                            ? (startVal) {
+                          setState(() {
+                            _isSeeking = true;
+                            _dragValueMs = startVal;
+                          });
+                        }
+                            : null,
                         onChanged: (_isInitialized && controller != null)
-                            ? (newVal) async {
-                          await controller.seekTo(
-                            Duration(milliseconds: newVal.round()),
-                          );
+                            ? (newVal) {
+                          setState(() {
+                            _dragValueMs = newVal;
+                          });
+                        }
+                            : null,
+                        onChangeEnd: (_isInitialized && controller != null)
+                            ? (endVal) async {
+                          await _performSeek(
+                              Duration(milliseconds: endVal.round()));
                         }
                             : null,
                       ),
